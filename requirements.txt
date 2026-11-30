@@ -2,7 +2,7 @@
 #    uv pip compile pyproject.toml --python-version 3.12 -o requirements.txt
 annotated-types==0.8.0
     # via pydantic
-numpy==2.5.4
+numpy==2.5.5
     # via itis-dakota (pyproject.toml)
 pydantic==2.14.2
     # via itis-dakota (pyproject.toml)
