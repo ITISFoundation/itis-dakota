@@ -2,16 +2,16 @@
 #    uv pip compile pyproject.toml --python-version 3.12 -o requirements.txt
 annotated-types==0.8.0
     # via pydantic
-numpy==2.5.4
+numpy==2.5.5
     # via itis-dakota (pyproject.toml)
-pydantic==2.14.2
+pydantic==2.14.4
     # via itis-dakota (pyproject.toml)
-pydantic-core==2.50.2
+pydantic-core==2.50.5
     # via pydantic
 typing-extensions==4.16.0
     # via
     #   pydantic
     #   pydantic-core
     #   typing-inspection
-typing-inspection==0.4.4
+typing-inspection==0.4.5
     # via pydantic
