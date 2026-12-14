@@ -12,3 +12,7 @@ updates:
     ignore:
       # Pinned in pyproject, generate_stubs.sh and CI; bump by hand
       - dependency-name: "pybind11-stubgen"
+  - package-ecosystem: "pip"
+    directory: "/scripts"
+    schedule:
+      interval: "weekly"
