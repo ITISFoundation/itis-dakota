@@ -9,7 +9,7 @@ from pathlib import Path
 def main() -> None:
     exe = Path(__file__).resolve().parent.parent / "itis_dakota.libs" / "dakota.exe"
     env = dict(os.environ)
-    env["PATH"] = os.pathsep.join([sys.base_prefix, env.get("PATH", "")])
+    env["PATH"] = os.pathsep.join(filter(None, [env.get("PATH"), sys.base_prefix]))
     proc = subprocess.Popen([str(exe), *sys.argv[1:]], env=env)
     while True:
         try:
