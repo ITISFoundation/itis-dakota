@@ -1,38 +1,11 @@
 #!/usr/bin/env python3
-"""Windows wheel repair for itis-dakota (Windows analog of repair_wheel.sh).
-
-Two duties, mirroring what auditwheel does on Linux:
-
-1. ``delvewheel repair`` vendors every DLL that ``environment*.pyd`` needs
-   (mingw-built Boost/HDF5/GSL/OpenBLAS plus libgcc/libstdc++/libgfortran/
-   libwinpthread from MSYS2 ucrt64, plus the mingw-built TPL DLLs and
-   libdakota_src.dll staged in ``*.data/scripts``) into ``itis_dakota.libs``
-   with MANGLED names (the anti-DLL-hell default, required for a published
-   wheel). mingw PEs carry a COFF symtab overlay and GNU ld packs import
-   name strings with no slack; delvewheel can only mangle a dependent once
-   its overlay is gone (it then appends a section for the longer names).
-   So we first pre-strip every PE in the wheel (and its staged copies on
-   the search PATH) with the MSYS2 GNU strip, and also pass ``--strip`` as
-   a fallback for anything else with an overlay. Stripping also shrinks
-   the wheel dramatically (unstripped mingw PEs blew the artifact up to
-   ~90 MB vs ~34 MB on linux; PyPI's default per-file limit is 60 MB).
-
-2. delvewheel only understands extension modules, so ``dakota.exe`` is handled
-   here: Windows has no rpath and a program's own directory is the first DLL
-   search location, so we compute the exe's DLL dependency closure (skipping
-   DLLs present in System32) and stage the closure as sibling files inside
-   ``*.data/scripts``, which pip installs into the venv ``Scripts`` directory.
-   The exe is never rewritten by delvewheel, so its closure keeps the bare
-   import names; vendored (mangled) copies are indexed under their pre-mangle
-   names so the closure resolves either way.
-
-RECORD is fully regenerated afterwards, and the result is zip-verified.
-"""
+"""Windows wheel repair: delvewheel for pyd and exe, one mangled DLL set."""
 
 from __future__ import annotations
 
 import argparse
 import base64
+import configparser
 import hashlib
 import os
 import re
@@ -135,6 +108,7 @@ def repair_with_delvewheel(wheel: Path, dest_dir: Path, extra_path: list[str]) -
             "delvewheel",
             "repair",
             "--strip",
+            "--analyze-existing-exes",
             "-w",
             str(dest_dir),
             str(wheel),
@@ -148,85 +122,104 @@ def repair_with_delvewheel(wheel: Path, dest_dir: Path, extra_path: list[str]) -
     return repaired
 
 
-def stage_exe_dlls(wheel_path: Path) -> None:
-    """Copy the dakota.exe DLL closure next to the exe inside the wheel."""
+EXE_CARRIER = "itis_dakota/_bin/dakota.exe"
+LIBS_DIR = "itis_dakota.libs"
+LAUNCHER_ENTRY = "dakota = itis_dakota._cli:main"
+
+
+def unpack_for_delvewheel(wheel: Path, dll_dir: Path, dest_dir: Path) -> Path:
+    """Move scripts DLLs to dll_dir, park dakota.exe where delvewheel sees it."""
+    out = dest_dir / wheel.name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        with zipfile.ZipFile(wheel) as zf:
+            zf.extractall(td_path)
+        scripts = next(td_path.glob("*.data/scripts"), None)
+        if scripts is None or not (scripts / "dakota.exe").is_file():
+            raise SystemExit("dakota.exe not found in wheel *.data/scripts")
+        extra = [
+            p.name for p in scripts.iterdir() if p.suffix.lower() not in {".dll", ".exe"}
+        ]
+        if extra or [p for p in scripts.glob("*.exe") if p.name != "dakota.exe"]:
+            raise SystemExit(f"unexpected files in wheel *.data/scripts: {extra}")
+        dll_dir.mkdir(parents=True, exist_ok=True)
+        for dll in scripts.glob("*.dll"):
+            shutil.move(str(dll), dll_dir / dll.name)
+        carrier = td_path / EXE_CARRIER
+        carrier.parent.mkdir(parents=True)
+        shutil.move(str(scripts / "dakota.exe"), carrier)
+        shutil.rmtree(scripts)
+        rewrite_record(td_path)
+        rezip(out, td_path)
+    return out
+
+
+def check_exe_closure(libs_dir: Path, exe: Path) -> None:
+    """Hard-fail unless every DLL import reachable from exe resolves."""
+    pool = {p.name.lower(): p for p in libs_dir.glob("*.dll")}
+    work = list(dll_imports(exe))
+    seen: set[str] = set()
+    missing: set[str] = set()
+    while work:
+        name = work.pop().lower()
+        if name in seen or is_system_dll(name):
+            continue
+        seen.add(name)
+        src = pool.get(name)
+        if src is None:
+            missing.add(name)
+            continue
+        work.extend(dll_imports(src))
+    # Python DLLs are not vendored; the launcher puts them on PATH.
+    tolerated = {m for m in missing if re.fullmatch(r"python\d{1,3}t?\.dll", m)}
+    hard = missing - tolerated
+    if hard:
+        raise SystemExit(
+            f"dakota.exe needs DLLs not found in {libs_dir.name}: {sorted(hard)}"
+        )
+    if tolerated:
+        print(f"note: venv-provided python DLL imports: {sorted(tolerated)}")
+    print(f"dakota.exe closure OK: {len(seen) - len(missing)} DLL(s) resolved")
+
+
+def register_launcher(dist_info: Path) -> None:
+    """Add the dakota console script to entry_points.txt."""
+    path = dist_info / "entry_points.txt"
+    cfg = configparser.ConfigParser(delimiters=("=",))
+    cfg.optionxform = str
+    if path.exists():
+        cfg.read_string(path.read_text())
+    if not cfg.has_section("console_scripts"):
+        cfg.add_section("console_scripts")
+    name, _, target = LAUNCHER_ENTRY.partition(" = ")
+    cfg["console_scripts"][name] = target
+    with path.open("w", newline="\n") as fh:
+        cfg.write(fh)
+
+
+def finalize_exe(wheel_path: Path) -> None:
+    """Move the mangled exe next to its DLLs and register the launcher."""
     with tempfile.TemporaryDirectory() as td:
         td_path = Path(td)
         with zipfile.ZipFile(wheel_path) as zf:
             zf.extractall(td_path)
 
-        exe = next(
-            (p for p in td_path.rglob("*.data/scripts/dakota.exe")),
-            None,
-        )
-        if exe is None:
-            raise SystemExit("dakota.exe not found in wheel *.data/scripts")
-        scripts_dir = exe.parent
-
-        # Candidate DLL pool: everything delvewheel vendored + everything
-        # already staged in the scripts dir. Vendored copies are mangled
-        # (name-8hex.dll), so also index them under the pre-mangle name the
-        # exe actually imports; originals win over mangled copies.
-        pool: dict[str, Path] = {}
-
-        def _pool_add(dll: Path) -> None:
-            key = dll.name.lower()
-            # delvewheel's mangle hash length has moved across versions
-            # (8 -> 32 hex chars), so tolerate any hex suffix >= 8.
-            base = re.sub(r"-[0-9a-f]{8,64}$", "", dll.stem.lower())
-            pool.setdefault(key, dll)
-            if base != dll.stem.lower():
-                pool.setdefault(base + ".dll", dll)
-
-        all_dlls = list(td_path.rglob("*.dll"))
-        for dll in sorted(d for d in all_dlls if "-" not in d.stem.lower()):
-            _pool_add(dll)
-        for dll in sorted(all_dlls):
-            _pool_add(dll)
-
-        staged = 0
-        work = list(dll_imports(exe))
-        seen: set[str] = set()
-        missing: set[str] = set()
-        while work:
-            name = work.pop().lower()
-            if name in seen or is_system_dll(name):
-                continue
-            seen.add(name)
-            src = pool.get(name)
-            if src is None:
-                missing.add(name)
-                continue
-            # Stage under the IMPORT name (src may carry a delvewheel-mangled
-            # file name the loader will never look for next to the exe).
-            target = scripts_dir / name
-            if not target.exists():
-                shutil.copyfile(src, target)
-                staged += 1
-            work.extend(dll_imports(src))
-
-        if missing:
-            # A venv's Python DLLs (python3.dll / python3XX.dll / free-threaded
-            # t-variants) are deliberately NOT vendored: the venv's Scripts
-            # directory supplies them beside dakota.exe at runtime (they live
-            # next to python.exe, not in System32, so is_system_dll cannot
-            # excuse them). Anything else unresolved is real breakage —
-            # third-party DLLs without the mingw lib* prefix (zlib1.dll, ...)
-            # must not slip through the guard (Copilot review, B30 round).
-            # Current artifacts import none of these (green run staged 29 DLLs
-            # with an empty missing set), so this allowance never masks them.
-            tolerated = {m for m in missing if re.fullmatch(r"python\d{1,3}t?\.dll", m)}
-            hard = missing - tolerated
-            if hard:
-                raise SystemExit(
-                    f" dakota.exe needs DLLs not found in wheel: {sorted(hard)}"
-                )
-            if tolerated:
-                print(f"note: venv-provided python DLL imports: {sorted(tolerated)}")
+        carrier = td_path / EXE_CARRIER
+        libs_dir = td_path / LIBS_DIR
+        if not carrier.is_file() or not libs_dir.is_dir():
+            raise SystemExit(f"delvewheel output lacks {EXE_CARRIER} or {LIBS_DIR}/")
+        if not (td_path / "itis_dakota" / "_cli.py").is_file():
+            raise SystemExit("itis_dakota/_cli.py (dakota launcher) missing in wheel")
+        exe = libs_dir / "dakota.exe"
+        shutil.move(str(carrier), exe)
+        carrier.parent.rmdir()
+        check_exe_closure(libs_dir, exe)
+        register_launcher(next(td_path.glob("*.dist-info")))
 
         rewrite_record(td_path)
         rezip(wheel_path, td_path)
-        print(f"staged {staged} DLL(s) next to dakota.exe in {wheel_path.name}")
+        print(f"moved dakota.exe into {LIBS_DIR}/ in {wheel_path.name}")
 
 
 def rewrite_record(root: Path) -> None:
@@ -272,24 +265,18 @@ def main() -> None:
     dest_dir = Path(args.dest_dir).resolve()
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    extra_path = [MSYS_UCRT64_BIN]
-
-    # Stage the mingw-built TPL/libdakota_src DLLs from the PRE-STRIPPED wheel
-    # onto PATH so delvewheel can resolve (and vendor the stripped, mangleable
-    # copies) — analog of the LD_LIBRARY_PATH dance in repair_wheel.sh.
     scratch = Path(tempfile.mkdtemp())
     try:
-        prestripped = prestrip_wheel(wheel, scratch)
-        with zipfile.ZipFile(prestripped) as zf:
-            names = [n for n in zf.namelist() if re.search(r"\.data/scripts/.*\.dll$", n)]
-            zf.extractall(scratch, members=names)
-        staged = [p.parent for p in scratch.rglob("*.dll")]
-        extra_path += [str(p) for p in set(staged)]
-        repaired = repair_with_delvewheel(prestripped, dest_dir, extra_path)
+        prestripped = prestrip_wheel(wheel, scratch / "stripped")
+        dll_dir = scratch / "dlls"
+        staged = unpack_for_delvewheel(prestripped, dll_dir, scratch / "carrier")
+        repaired = repair_with_delvewheel(
+            staged, dest_dir, [MSYS_UCRT64_BIN, str(dll_dir)]
+        )
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
-    stage_exe_dlls(repaired)
+    finalize_exe(repaired)
     verify_zip(repaired)
 
 
