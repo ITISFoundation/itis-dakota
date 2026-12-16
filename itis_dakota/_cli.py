@@ -26,7 +26,7 @@ def main() -> None:
     exe = Path(__file__).resolve().parent.parent / "itis_dakota.libs" / "dakota.exe"
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join(filter(None, [env.get("PATH"), sys.base_prefix]))
-    env["ITIS_DAKOTA_SYS_PATH"] = os.pathsep.join(filter(os.path.isdir, sys.path))
+    env["ITIS_DAKOTA_SYS_PATH"] = os.pathsep.join(filter(os.path.exists, sys.path))
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "sitecustomize.py").write_text(_SITECUSTOMIZE)
         env["PYTHONPATH"] = os.pathsep.join(
