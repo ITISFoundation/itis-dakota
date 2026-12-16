@@ -595,7 +595,7 @@ jobs:
           python -m venv venv
           venv/Scripts/python -m pip install numpy pydantic
           venv/Scripts/python -m pip install --no-deps wheelhouse/*cp314*.whl
-          SITE=$(venv/Scripts/python -c "import sysconfig; print(sysconfig.get_path('purelib'))")
+          SITE=$(venv/Scripts/python -c "import sysconfig; print(sysconfig.get_path('purelib'))" | tr -d '\r')
           cp tests/venv_embedded/venv_only_dep.py "$SITE/"
           venv/Scripts/python -c "import pathlib, sys; pathlib.Path(sys.argv[1], 'extra.pth').write_text(str(pathlib.Path('tests/venv_embedded/pth').resolve()))" "$SITE"
           mkdir run && cp tests/venv_embedded/venv.in run/
