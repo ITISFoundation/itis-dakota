@@ -88,6 +88,10 @@ option(DAKOTA_FORCE_CLOSED_WORLD_LINKS
        "Mirror mingw closed-world dakota_src links on ELF (verification)" OFF)
 if(WIN32 OR DAKOTA_FORCE_CLOSED_WORLD_LINKS)
   find_package(GSL QUIET)
+  # Reference BLAS, not MSYS2 OpenBLAS (15 MB second BLAS).
+  if(NOT DEFINED BLA_VENDOR)
+    set(BLA_VENDOR Generic)
+  endif()
   find_package(BLAS QUIET)
   find_package(LAPACK QUIET)
 endif()

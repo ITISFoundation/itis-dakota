@@ -15,7 +15,7 @@
 # header-inlined.
 #
 # Fix with the smallest possible blast radius: compile the only compiled
-# sources Boost.Regex 1.92 still ships (the C POSIX-API shims) into the
+# sources Boost.Regex 1.93 still ships (the C POSIX-API shims) into the
 # pacman-named static archive and drop it where FindBoost looks. Which
 # matches how the other components already resolve (Boost_USE_STATIC_LIBS
 # is forced ON for WIN32 by Dakota, MSYS2 layout=tagged => *_-mt.a names).
@@ -30,7 +30,7 @@ set -xueo pipefail           # -x: CI logs show the exact death point; the
 export PATH=/usr/bin:/ucrt64/bin:$PATH
 echo "build_boost_regex: start ($(uname -a))"
 
-BOOST_TAG=boost-1.92.0            # must match pacman's mingw-w64-ucrt-x86_64-boost
+BOOST_TAG=boost-1.93.0            # must match pacman's mingw-w64-ucrt-x86_64-boost
 PREFIX=/ucrt64
 OUT="$PREFIX/lib/libboost_regex-mt.a"
 
@@ -41,7 +41,7 @@ fi
 
 # Guard against silent version drift if pacman's boost moves past the tag.
 installed=$(sed -n 's/.*#define BOOST_LIB_VERSION "\([^"]*\)".*/\1/p' "$PREFIX/include/boost/version.hpp")
-if [[ "$installed" != "1_92" ]]; then
+if [[ "$installed" != "1_93" ]]; then
   echo "build_boost_regex: pacman boost is $installed, script pins $BOOST_TAG;" >&2
   echo "build_boost_regex: bump BOOST_TAG (and re-check that regex is still" >&2
   echo "build_boost_regex: shim-only sources) in scripts/build_boost_regex.sh" >&2

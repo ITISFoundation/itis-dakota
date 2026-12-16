@@ -1,0 +1,2 @@
+delvewheel==1.13.4
+pefile==2024.8.26
