@@ -19,7 +19,7 @@ Requirements
 ------------
 
 Pre-built wheels are published on PyPI for these platforms, for CPython
-3.12–3.14:
+3.12–3.15:
 
 | Platform | Wheel tags | Notes |
 |---|---|---|

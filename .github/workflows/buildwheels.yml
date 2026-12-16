@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.12", "3.13", "3.14"]
+        python: ["3.12", "3.13", "3.14", "3.15"]
         arch: ["x86_64", "arm64"]
         include:
           - arch: x86_64
@@ -115,7 +115,7 @@ jobs:
           restore-keys: ccache-linux-${{ matrix.arch }}-
       - name: Ensure ccache dir exists
         run: mkdir -p .ccache .cibw_wheels_safe
-      - uses: pypa/cibuildwheel@v3.4.1
+      - uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: ${{ env.CIBW_PYTHON }}-*
           CIBW_ARCHS: ${{ matrix.wheel-platform }}
@@ -305,6 +305,14 @@ jobs:
             group: "3"
             test-python: "3.14"
             test-cp: "cp314"
+          - name: "arm64 (3.15)"
+            arch: arm64
+            github-runner: "macos-15"
+            wheel-platform: "arm64"
+            cibw-build: "cp315-*"
+            group: "4"
+            test-python: "3.15"
+            test-cp: "cp315"
 
     permissions:
       contents: write
@@ -358,7 +366,7 @@ jobs:
           restore-keys: ccache-macos-${{ matrix.arch }}-
       - name: Zero ccache stats
         run: ccache --zero-stats
-      - uses: pypa/cibuildwheel@v3.4.1
+      - uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: ${{ matrix.cibw-build }}
           CIBW_ARCHS: ${{ matrix.wheel-platform }}
@@ -408,7 +416,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.12", "3.13", "3.14"]
+        python: ["3.12", "3.13", "3.14", "3.15"]
     defaults:
       run:
         shell: bash
@@ -491,7 +499,7 @@ jobs:
             ccache-windows-amd64-
       - name: Ensure ccache dir exists
         run: mkdir -p /c/ccache-win
-      - uses: pypa/cibuildwheel@v3.4.1
+      - uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: ${{ env.CIBW_PYTHON }}-*
           CIBW_ARCHS: AMD64
