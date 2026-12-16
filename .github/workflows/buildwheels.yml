@@ -589,6 +589,19 @@ jobs:
           pip install --force-reinstall --no-deps wheelhouse/*cp314*.whl
           pip install numpy pydantic
           pytest
+      - name: Test embedded python in a venv
+        if: startsWith(matrix.os, 'windows')
+        run: |
+          python -m venv venv
+          venv/Scripts/python -m pip install numpy pydantic
+          venv/Scripts/python -m pip install --no-deps wheelhouse/*cp314*.whl
+          SITE=$(venv/Scripts/python -c "import sysconfig; print(sysconfig.get_path('purelib'))")
+          cp tests/venv_embedded/venv_only_dep.py "$SITE/"
+          venv/Scripts/python -c "import pathlib, sys; pathlib.Path(sys.argv[1], 'extra.pth').write_text(str(pathlib.Path('tests/venv_embedded/pth').resolve()))" "$SITE"
+          mkdir run && cp tests/venv_embedded/venv.in run/
+          cd run
+          ../venv/Scripts/dakota -i venv.in
+          test -f ran.txt
 
   release:
     name: Create new github release
